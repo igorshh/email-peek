@@ -57,7 +57,7 @@
   // renders the whole report into a real browser tab — plain HTML, plain
   // links, no chrome APIs required at click time.
   const EPDiag = (window.__EPDiag ||= (() => {
-    const VERSION = "1.8.3";
+    const VERSION = "1.8.4";
     const CONTACT = {
       email: "malachyfernandez@gmail.com",
       github: "https://github.com/malachyfernandez/email-peek",
@@ -1141,6 +1141,8 @@ export class OutlookPeekChild extends _PPBase {
         childList: true,
       });
 
+      this.badgePreferenceObserver = { observe: () => this.onBadgePreferenceChanged() };
+      Services.prefs.addObserver(PREF + "show_badge", this.badgePreferenceObserver);
       window.addEventListener("unload", () => this.destroy(), { once: true });
 
       this.badgeInterval = setInterval(() => this.refreshBadge(), 150000);
@@ -1152,6 +1154,10 @@ export class OutlookPeekChild extends _PPBase {
     }
 
     destroy() {
+      if (this.badgePreferenceObserver) {
+        Services.prefs.removeObserver(PREF + "show_badge", this.badgePreferenceObserver);
+        this.badgePreferenceObserver = null;
+      }
       clearInterval(this.badgeInterval);
       clearInterval(this.dotsTimer);
       clearTimeout(this.hoverTimer);
@@ -2030,7 +2036,21 @@ export class OutlookPeekChild extends _PPBase {
       }
     }
 
+    removeBadge(tab) {
+      tab.shadowRoot?.querySelector(".outlookpeek-badge")?.remove();
+      tab.querySelector?.(".outlookpeek-badge")?.remove();
+    }
+    onBadgePreferenceChanged() {
+      if (!bPref(PREF + "show_badge", true)) {
+        for (const tab of gBrowser.tabs) this.removeBadge(tab);
+      }
+    }
     paintBadge(tab, count) {
+      // Hover refreshes and in-flight fetches can call this after badges are switched off.
+      if (!bPref(PREF + "show_badge", true)) {
+        this.removeBadge(tab);
+        return;
+      }
       const host =
         tab.shadowRoot?.querySelector(".tab-icon-stack") ||
         tab.shadowRoot?.querySelector(".tab-content") ||

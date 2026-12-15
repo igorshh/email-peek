@@ -29,7 +29,7 @@
   // renders the whole report into a real browser tab — plain HTML, plain
   // links, no chrome APIs required at click time.
   const EPDiag = (window.__EPDiag ||= (() => {
-    const VERSION = "1.8.3";
+    const VERSION = "1.8.4";
     const CONTACT = {
       email: "malachyfernandez@gmail.com",
       github: "https://github.com/malachyfernandez/email-peek",
@@ -676,6 +676,8 @@ document.getElementById("email").addEventListener("click", () => copyReport(true
         gBrowser.tabContainer?.addEventListener("TabUnpinned", () => this.scanTabs());
       } catch {}
 
+      this.badgePreferenceObserver = { observe: () => this.onBadgePreferenceChanged() };
+      Services.prefs.addObserver("mod.gmailpeek.show_badge", this.badgePreferenceObserver);
       window.addEventListener("unload", () => this.destroy(), { once: true });
 
       this.badgeInterval = setInterval(() => this.refreshBadge(), 150000);
@@ -686,6 +688,10 @@ document.getElementById("email").addEventListener("click", () => copyReport(true
     }
 
     destroy() {
+      if (this.badgePreferenceObserver) {
+        Services.prefs.removeObserver("mod.gmailpeek.show_badge", this.badgePreferenceObserver);
+        this.badgePreferenceObserver = null;
+      }
       EPDiag.log("boot", "gmail-peek destroyed");
       clearInterval(this.badgeInterval);
       clearInterval(this.dotsTimer);
@@ -1564,7 +1570,21 @@ document.getElementById("email").addEventListener("click", () => copyReport(true
       }
     }
 
+    removeBadge(tab) {
+      tab.shadowRoot?.querySelector(".gmailpeek-badge")?.remove();
+      tab.querySelector?.(".gmailpeek-badge")?.remove();
+    }
+    onBadgePreferenceChanged() {
+      if (!bPref("mod.gmailpeek.show_badge", true)) {
+        for (const tab of gBrowser.tabs) this.removeBadge(tab);
+      }
+    }
     paintBadge(tab, count) {
+      // Hover refreshes and in-flight fetches can call this after badges are switched off.
+      if (!bPref("mod.gmailpeek.show_badge", true)) {
+        this.removeBadge(tab);
+        return;
+      }
       // The feed await in refresh() can outlive a claim — a tab that has
       // since navigated away (or was claimed while lazy and resolves to a
       // non-Gmail page) must not carry our badge.

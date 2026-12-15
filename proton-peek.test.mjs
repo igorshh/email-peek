@@ -929,3 +929,49 @@ test("every provider script carries the shared diagnostics core", () => {
     assert.doesNotMatch(src, /mailto:/i, `${f} avoids the OS email handler`);
   }
 });
+
+for (const [name, Peek, scope] of [
+  ["gmail", GmailPeek, gmailContext],
+  ["proton", ProtonPeek, context],
+  ["outlook", OutlookPeek, outlookContext],
+  ["icloud", ICloudPeek, icloudContext],
+]) {
+  test(`${name} badge preference clears existing badges and blocks repaint`, () => {
+    const prop = `mod.${name}peek.show_badge`;
+    const selector = `.${name}peek-badge`;
+    const oldBrowser = scope.gBrowser;
+    const oldServices = scope.Services;
+    let visible = true;
+    let paintLookups = 0;
+    const tab = {
+      shadowRoot: {
+        querySelector(key) {
+          if (key === selector) return visible ? { remove() { visible = false; } } : null;
+          paintLookups++;
+          return null;
+        },
+      },
+      querySelector() { return null; },
+    };
+    scope.Services = {
+      prefs: {
+        PREF_BOOL: 128,
+        getPrefType(key) { return key === prop ? this.PREF_BOOL : 0; },
+        getBoolPref(key) { assert.equal(key, prop); return false; },
+      },
+    };
+    scope.gBrowser = { tabs: [tab] };
+    try {
+      const peek = new Peek();
+      peek.onBadgePreferenceChanged();
+      assert.equal(visible, false, "turning badges off removes an already-painted badge");
+      visible = true;
+      peek.paintBadge(tab, 7);
+      assert.equal(visible, false, "a late hover/feed result cannot leave a badge");
+      assert.equal(paintLookups, 0, "disabled badges do not reach the paint path");
+    } finally {
+      scope.Services = oldServices;
+      scope.gBrowser = oldBrowser;
+    }
+  });
+}
