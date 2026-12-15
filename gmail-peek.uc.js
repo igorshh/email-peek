@@ -29,7 +29,7 @@
   // renders the whole report into a real browser tab — plain HTML, plain
   // links, no chrome APIs required at click time.
   const EPDiag = (window.__EPDiag ||= (() => {
-    const VERSION = "1.8.1";
+    const VERSION = "1.8.2";
     const CONTACT = {
       email: "malachyfernandez@gmail.com",
       github: "https://github.com/malachyfernandez/email-peek",
@@ -1122,10 +1122,6 @@ document.getElementById("email").addEventListener("click", () => copyReport(true
         }
         text = await res.text();
       }
-      if (/ServiceLogin|accounts\.google\.com/.test(text)) {
-        EPDiag.log("feed", "login page in body", meta);
-        throw new Error("signed-out");
-      }
       const head = text.slice(0, 500);
       meta.len = text.length;
       meta.sig = /<feed[\s>]/.test(head) ? "feed"
@@ -1134,14 +1130,17 @@ document.getElementById("email").addEventListener("click", () => copyReport(true
         : "other";
       const doc = new DOMParser().parseFromString(text, "text/xml");
       const parserErr = doc.getElementsByTagName("parsererror").length;
-      if (parserErr) meta.parserError = true;
+      if (parserErr || doc.documentElement?.localName !== "feed") {
+        if (parserErr) meta.parserError = true;
+        // A sender address or message snippet in a valid feed can mention Google sign-in.
+        const loginPage = /ServiceLogin|accounts\.google\.com/.test(text);
+        EPDiag.log("feed", loginPage ? "login page in body" : "unexpected feed response", meta);
+        throw new Error(loginPage ? "signed-out" : "Unexpected Gmail feed response");
+      }
       const countEl = doc.getElementsByTagNameNS("*", "fullcount")[0];
       meta.fullcount = countEl?.textContent;
       meta.entries = doc.getElementsByTagNameNS("*", "entry").length;
       EPDiag.log("feed", "response", meta);
-      if (parserErr) {
-        throw new Error("signed-out");
-      }
       const entries = [...doc.getElementsByTagNameNS("*", "entry")].map(e => ({
         title:
           e.getElementsByTagNameNS("*", "title")[0]?.textContent?.trim() ||

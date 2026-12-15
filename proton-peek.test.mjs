@@ -781,6 +781,31 @@ test("Gmail 401 annotates the container context in the error", async () => {
   await assert.rejects(peek.fetchFeed("0", 0, null), /HTTP 401$/);
 });
 
+test("Gmail treats a Google Accounts sender in an Atom feed as mail, not a login page", async () => {
+  const peek = new GmailPeek();
+  const feed = "<feed><entry><author><email>notice@accounts.google.com</email></author></entry></feed>";
+  const login = '<html><form action="https://accounts.google.com/ServiceLogin"/></html>';
+  let body = feed;
+  gmailContext.DOMParser = class {
+    parseFromString(text) {
+      return {
+        documentElement: { localName: text === feed ? "feed" : "html" },
+        getElementsByTagName: () => [],
+        getElementsByTagNameNS: (_, name) =>
+          text === feed && name === "entry" ? [{ getElementsByTagNameNS: () => [] }] : [],
+      };
+    }
+  };
+  gmailContext.fetch = async (url) => ({ url, ok: true, status: 200, text: async () => body });
+  peek.fetchContainerText = async () => body;
+  for (const container of [0, 3]) {
+    body = feed;
+    assert.equal((await peek.fetchFeed("0", container)).count, 1);
+    body = login;
+    await assert.rejects(peek.fetchFeed("0", container), /signed-out/);
+  }
+});
+
 test("diagnostics singleton dedupes repeats and renders the log", () => {
   const diag = gmailContext.window.__EPDiag;
   assert.ok(diag, "EPDiag singleton exists after script load");
